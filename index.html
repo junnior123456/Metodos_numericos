@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Métodos de Raíces: Newton, Bisección y Punto Fijo</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <style>
+    body{font-family:system-ui,Segoe UI,Roboto,Arial;margin:20px}
+    label{display:block;margin-top:10px}
+    table{border-collapse:collapse;margin-top:12px}
+    th,td{border:1px solid #ccc;padding:6px 10px;text-align:right}
+    th{background:#f5f5f5}
+    .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+    .hint{color:#666}
+  </style>
+</head>
+<body>
+  <h1>Métodos de Raíces</h1>
+
+  <div class="row">
+    <div>
+      <label>f(x) (JS):</label>
+      <input id="funcion" size="42" value="1 - x*x - Math.atan(x)">
+      <div class="hint">Usa Math.*, p.ej. Math.sin(x), Math.sqrt(...)</div>
+    </div>
+    <div>
+      <label>Método:</label>
+      <select id="metodo" onchange="toggleMethodFields()">
+        <option>Newton-Raphson</option>
+        <option>Bisección</option>
+        <option>Punto Fijo</option>
+      </select>
+    </div>
+    <div>
+      <label>Tolerancia Ea (%)</label>
+      <input id="tol" type="number" value="1" step="0.1">
+    </div>
+    <div>
+      <label>Iteraciones máximas</label>
+      <input id="maxIter" type="number" value="50" step="1">
+    </div>
+  </div>
+
+  <div id="fields-newton" class="row" style="margin-top:10px;">
+    <div>
+      <label>x0 (Newton)</label>
+      <input id="x0" type="number" value="0.5" step="0.1">
+    </div>
+  </div>
+
+  <div id="fields-bis" class="row" style="display:none;margin-top:10px;">
+    <div>
+      <label>a (Bisección)</label>
+      <input id="a" type="number" value="0" step="0.1">
+    </div>
+    <div>
+      <label>b (Bisección)</label>
+      <input id="b" type="number" value="1" step="0.1">
+    </div>
+  </div>
+
+  <div id="fields-fijo" class="row" style="display:none;margin-top:10px;">
+    <div>
+      <label>g(x) (JS) para Punto Fijo</label>
+      <input id="gx" size="42" value="Math.sqrt(1 - Math.atan(x))">
+      <div class="hint">Debe cumplir x = g(x). Procura que sea contractiva.</div>
+    </div>
+    <div>
+      <label>x0 (Punto Fijo)</label>
+      <input id="x0_pf" type="number" value="0.5" step="0.1">
+    </div>
+  </div>
+
+  <p><button onclick="resolver()">Calcular</button></p>
+
+  <div id="resumen"></div>
+  <div id="tabla"></div>
+  <div id="grafica" style="width:840px;height:460px;"></div>
+
+<script>
+function toggleMethodFields(){
+  const m = document.getElementById('metodo').value;
+  document.getElementById('fields-newton').style.display = (m==='Newton-Raphson')?'grid':'none';
+  document.getElementById('fields-bis').style.display    = (m==='Bisección')?'grid':'none';
+  document.getElementById('fields-fijo').style.display   = (m==='Punto Fijo')?'grid':'none';
+}
+
+function derivadaNum(f,x){
+  const h=1e-6;
+  return (f(x+h)-f(x-h))/(2*h);
+}
+
+function tablaHTML(rows){
+  let html = `<table><thead><tr>
+      <th>i</th><th>x_i</th><th>f(x_i)</th><th>Ea (%)</th>
+    </tr></thead><tbody>`;
+  for(const r of rows){
+    html += `<tr>
+      <td>${r.i}</td>
+      <td>${r.x.toFixed(10)}</td>
+      <td>${r.fx.toExponential(6)}</td>
+      <td>${isNaN(r.ea)?'—':r.ea.toFixed(4)}</td>
+    </tr>`;
+  }
+  html += `</tbody></table>`;
+  return html;
+}
+
+function graficaFx(f, raiz){
+  const xmin = raiz-2, xmax = raiz+2;
+  const n=500, xs=[], ys=[];
+  for(let k=0;k<n;k++){
+    const x = xmin + k*(xmax-xmin)/(n-1);
+    xs.push(x); ys.push(f(x));
+  }
+  const trF = {x:xs,y:ys,type:'scatter',name:'f(x)'};
+  const tr0 = {x:[xmin,xmax],y:[0,0],mode:'lines',name:'y=0',line:{dash:'dot'}};
+  const trR = {x:[raiz],y:[f(raiz)],mode:'markers',name:'Raíz',marker:{size:10,color:'red'}};
+  Plotly.newPlot('grafica',[trF,tr0,trR],{margin:{t:20},xaxis:{title:'x'},yaxis:{title:'f(x)'}});
+}
+
+function resolver(){
+  const m = document.getElementById('metodo').value;
+  const fStr = document.getElementById('funcion').value.trim();
+  const f = new Function('x', 'return '+fStr);
+  const tolPerc = parseFloat(document.getElementById('tol').value);
+  const maxIter = parseInt(document.getElementById('maxIter').value,10);
+
+  let rows = [];
+  let raiz = NaN;
+  let ok = true, msg = '';
+
+  if(m==='Newton-Raphson'){
+    let x0 = parseFloat(document.getElementById('x0').value);
+    for(let i=1;i<=maxIter;i++){
+      const fx=f(x0), dfx=derivadaNum(f,x0);
+      if(!isFinite(fx)||!isFinite(dfx)){ ok=false; msg='Valor no finito.'; break; }
+      if(Math.abs(dfx)<1e-12){ ok=false; msg='Derivada ~0.'; break; }
+      const x1 = x0 - fx/dfx;
+      const ea = (i===1)?NaN:Math.abs((x1-x0)/x1)*100;
+      rows.push({i,x:x1,fx:f(x1),ea});
+      x0 = x1;
+      if(i>1 && ea<tolPerc) break;
+    }
+    if(rows.length) raiz = rows[rows.length-1].x;
+  }
+
+  if(m==='Bisección'){
+    let a=parseFloat(document.getElementById('a').value);
+    let b=parseFloat(document.getElementById('b').value);
+    if(a>=b){ ok=false; msg='Se requiere a<b.'; }
+    else if(f(a)*f(b)>0){ ok=false; msg='f(a) y f(b) deben tener signos opuestos.'; }
+    else{
+      let cold = NaN;
+      for(let i=1;i<=maxIter;i++){
+        const c=(a+b)/2, fc=f(c);
+        const ea = isNaN(cold)?NaN:Math.abs((c-cold)/c)*100;
+        rows.push({i,x:c,fx:fc,ea});
+        if(!isNaN(ea) && ea<tolPerc){ raiz=c; break; }
+        if(f(a)*fc<0) b=c; else a=c;
+        cold=c;
+        if(i===maxIter) raiz=c;
+      }
+    }
+  }
+
+  if(m==='Punto Fijo'){
+    const gStr = document.getElementById('gx').value.trim();
+    const g = new Function('x', 'return '+gStr);
+    let x0 = parseFloat(document.getElementById('x0_pf').value);
+    let xold = NaN;
+    for(let i=1;i<=maxIter;i++){
+      const x1 = g(x0);
+      const ea = isNaN(xold)?NaN:Math.abs((x1-xold)/x1)*100;
+      rows.push({i,x:x1,fx:f(x1),ea});
+      xold = x1; x0 = x1;
+      if(i>1 && ea<tolPerc){ raiz=x1; break; }
+      if(i===maxIter) raiz=x1;
+    }
+  }
+
+  if(!ok){
+    document.getElementById('resumen').innerHTML = `<b>Error:</b> ${msg}`;
+    document.getElementById('tabla').innerHTML = '';
+    Plotly.purge('grafica');
+    return;
+  }
+
+  if(!rows.length){
+    document.getElementById('resumen').innerHTML = `<b>No se realizaron iteraciones.</b>`;
+    document.getElementById('tabla').innerHTML = '';
+    Plotly.purge('grafica');
+    return;
+  }
+
+  document.getElementById('resumen').innerHTML =
+    `<p><b>Método:</b> ${m} &nbsp; | &nbsp; <b>Raíz ≈</b> ${raiz.toFixed(10)} &nbsp; | &nbsp; <b>Iteraciones:</b> ${rows.length}</p>`;
+  document.getElementById('tabla').innerHTML = tablaHTML(rows);
+  graficaFx(f, raiz);
+}
+</script>
+</body>
+</html>
